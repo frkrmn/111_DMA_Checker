@@ -1,0 +1,5 @@
+{
+  "name": "Crypto DMA Analyst Pro",
+  "description": "A high-end cryptocurrency analysis dashboard that filters the top 100 coins based on their 111-day Daily Moving Average (DMA) trend, featuring real-time data and AI-powered insights.",
+  "requestFramePermissions": []
+}
