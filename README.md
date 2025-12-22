@@ -1,20 +1,72 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# QuantRetro DMA-111 Analyst Pro
 
-# Run and deploy your AI Studio app
+A professional-grade crypto market analysis engine that retro-analyzes daily price action relative to the 111-day Daily Moving Average (DMA). Enhanced with parallel processing and institutional-grade AI market sentiment analysis via Google Gemini Pro.
 
-This contains everything you need to run your app locally.
+![Dashboard Preview](https://via.placeholder.com/1200x600.png?text=QuantRetro+Dashboard+Preview)
 
-View your app in AI Studio: https://ai.studio/apps/drive/1ffRR-pXxB_sk_jEJ2ywTgK0bvlzEBpd8
+## ⚡ System Architecture
 
-## Run Locally
+- **Engine Core**: React 18 + Vite (High-performance build)
+- **Styling**: TailwindCSS (Utility-first, Glassmorphism Design System)
+- **Data Layer**: CryptoCompare API (Parallelized Batch Processing)
+- **Intelligence**: Google Gemini AI (1.5 Pro) for market sentiment analysis
+- **Design Philosophy**: Institutional Dark Mode / Glassmorphism
 
-**Prerequisites:**  Node.js
+## 🚀 Key Features
 
+*   **Algorithm**: Calculates the 111-DMA baseline using 115 days of historical data per asset.
+*   **Parallel Execution**: Optimized batch processing allowing for rapid analysis of Top 100+ assets.
+*   **AI Integration**: Automatically sends bullish/bearish signals to Gemini Pro for a retrospective summary.
+*   **Proximity Sorting**: sort assets by distance to the DMA to find perfect retest candidates.
+*   **Visual Logs**: Real-time engine runtime stream for transparency.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## 🛠️ Local Setup Guide
+
+Follow these steps to deploy the workstation locally.
+
+### Prerequisites
+*   Node.js (v18+)
+*   NPM or PNPM
+
+### Installation
+
+1.  **Clone / Navigate to directory**
+    ```bash
+    cd 111_DMA_Checker
+    ```
+
+2.  **Install Application Dependencies**
+    ```bash
+    npm install
+    ```
+
+3.  **Environment Configuration**
+    Create a `.env` file in the root directory (already created) and add your Gemini API Key:
+    ```env
+    VITE_GEMINI_API_KEY=your_actual_api_key_here
+    ```
+    *Note: You can get a key from [Google AI Studio](https://aistudio.google.com/).*
+
+4.  **Ignite Engine**
+    ```bash
+    npm run dev
+    ```
+
+## 🖥️ Usage
+
+1.  **Sync Manifest**: Click "SYNC TOP 100" to fetch the latest top 100 assets by market cap.
+2.  **Execute Analysis**: Click the Play button to start the 111-DMA analysis.
+3.  **Review Matrix**: Assets are sorted by proximity to the 111-DMA.
+    *   Green (▲): Price is above the DMA (Bullish hold).
+    *   Red (▼): Price is below the DMA (Bearish/Reclaim needed).
+4.  **AI Insight**: If bullish setups are found, the AI Agent will generate a brief strategy report.
+
+## 🏗️ Build
+
+To create a production build:
+```bash
+npm run build
+```
+
+---
+**QuantRetro Inc.** | *Institutional Grade Analytics*

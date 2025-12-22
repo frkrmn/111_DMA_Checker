@@ -1,10 +1,18 @@
-
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 import { CryptoItem } from "../types";
 
 export async function getExpertInsight(filteredCoins: CryptoItem[]): Promise<string> {
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
+    if (!apiKey) {
+      console.warn("Gemini API Key missing. Please set VITE_GEMINI_API_KEY in .env");
+      return "AI Insight unavailable: API Key missing.";
+    }
+
+    const genAI = new GoogleGenerativeAI(apiKey);
+    // using gemini-1.5-pro for best reasoning capabilities
+    const model = genAI.getGenerativeModel({ model: "gemini-1.5-pro" });
+
     const coinsStr = filteredCoins
       .slice(0, 10)
       .map(c => `${c.symbol.toUpperCase()} - Yesterday Close: $${c.current_price.toLocaleString()}, Dist: ${c.percentage_distance?.toFixed(2)}%`)
@@ -22,17 +30,11 @@ export async function getExpertInsight(filteredCoins: CryptoItem[]): Promise<str
       Use a concise, data-driven institutional tone. Mention that data is sourced from CryptoCompare.
     `;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3-pro-preview",
-      contents: prompt,
-      config: {
-        thinkingConfig: { thinkingBudget: 4000 }
-      }
-    });
-
-    return response.text || "Retrospective insight unavailable.";
-  } catch (error) {
+    const result = await model.generateContent(prompt);
+    const response = await result.response;
+    return response.text();
+  } catch (error: any) {
     console.error("Gemini Insight Error:", error);
-    return "The AI analyst is currently offline.";
+    return `The AI analyst is currently offline. (${error.message || 'Unknown error'})`;
   }
 }
