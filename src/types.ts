@@ -1,18 +1,27 @@
 
-export interface CryptoItem {
-  id: string;
-  symbol: string;
-  name: string;
-  image: string;
-  current_price: number;
-  market_cap_rank: number;
-  dma111?: number;
-  percentage_distance?: number;
+export type AssetCategory = 'CRYPTO' | 'STOCKS' | 'INDICES' | 'FOREX';
+
+export interface MarketBar {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
 }
 
-export interface CoinGeckoHistory {
-  prices: [number, number][];
+export interface AssetItem {
+  id: string;
+  symbol: string;
+  category: AssetCategory;
+  current_price: number;
+  dma111?: number;
+  percentage_distance?: number;
+  name?: string;
+  image?: string;
+  market_cap_rank?: number;
 }
+
+export interface CryptoItem extends AssetItem { } // Backward compatibility if needed
 
 export enum AnalysisStatus {
   IDLE = 'IDLE',

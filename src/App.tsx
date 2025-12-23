@@ -9,32 +9,56 @@ import {
   Globe,
   Fingerprint,
   TrendingUp,
-  Brain
+  Brain,
+  Plus,
+  Trash2
 } from 'lucide-react';
 import {
   CryptoItem,
   AnalysisStatus,
-  LogEntry
+  LogEntry,
+  AssetCategory
 } from './types';
 import {
   fetchHistory,
   analyzeDMA,
   delay,
-  fetchTop100Symbols
+  fetchTop100Symbols // Keep for now if needed internally, but we use the modal now
 } from './services/cryptocompare';
+import {
+  fetchHistoryMassive
+} from './services/massive';
 import { getExpertInsight } from './services/gemini';
 import LogViewer from './components/LogViewer';
+import CoinSelectionModal from './components/CoinSelectionModal';
 
-const INITIAL_SYMBOLS = "BTC, ETH, SOL, XRP, BNB, DOGE, ADA, AVAX, DOT, SHIB, LINK, TRX, MATIC, LTC, BCH, UNI, NEAR, ICP, APT, FIL, STX, ARB, RNDR, OP, LDO, ATOM, XLM, CRO, VET, PEPE, SUI, SEI, BEAM, AAVE, PYTH, STRK, ALGO, JUP, WIF, FLOKI, TIA, PENDLE, ONDO, BONK, MKR, ENA, HBAR, FTM, FET, GRT";
+const INITIAL_CRYPTO = "BTC, ETH, SOL, XRP, BNB, DOGE, ADA, AVAX, DOT, SHIB, LINK, TRX, MATIC, LTC, BCH, UNI, NEAR, ICP, APT, FIL, STX, ARB, RNDR, OP, LDO, ATOM, XLM, CRO, VET, PEPE, SUI, SEI, BEAM, AAVE, PYTH, STRK, ALGO, JUP, WIF, FLOKI, TIA, PENDLE, ONDO, BONK, MKR, ENA, HBAR, FTM, FET, GRT";
+
+const DEFAULTS: Record<AssetCategory, string> = {
+  CRYPTO: INITIAL_CRYPTO,
+  STOCKS: "AAPL, NVDA, MSFT, AMZN, GOOGL, META, TSLA, AMD, NFLX, COIN, MSTR, PLTR, ARM, INTC, PYPL, UBER, ABNB, HOOD, RIVN, MARA",
+  INDICES: "I:SPX, I:NDX, I:DJI, I:VIX, SPY, QQQ",
+  FOREX: "C:EURUSD, C:GBPUSD, C:USDJPY, C:AUDUSD, C:USDCAD, C:USDCHF"
+};
 
 const App: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<AssetCategory>('CRYPTO');
   const [status, setStatus] = useState<AnalysisStatus>(AnalysisStatus.IDLE);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [coins, setCoins] = useState<CryptoItem[]>([]);
   const [progress, setProgress] = useState({ current: 0, total: 0 });
-  const [symbolList, setSymbolList] = useState(INITIAL_SYMBOLS);
+
+  // Manage manifest text per category
+  const [manifests, setManifests] = useState<Record<AssetCategory, string>>(DEFAULTS);
+
   const [aiInsight, setAiInsight] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+
+  const symbolList = manifests[activeTab];
+  const setSymbolList = (val: string) => {
+    setManifests(prev => ({ ...prev, [activeTab]: val }));
+  };
 
   const addLog = useCallback((message: string, type: LogEntry['type'] = 'info') => {
     const entry: LogEntry = {
@@ -45,22 +69,23 @@ const App: React.FC = () => {
     setLogs(prev => [...prev.slice(-99), entry]); // keep last 100 logs
   }, []);
 
-  const syncTop100 = async () => {
-    setIsSyncing(true);
-    addLog("[NETWORK] Fetching current Top 100 Market Cap manifest...", "info");
-    try {
-      const topSymbols = await fetchTop100Symbols();
-      setSymbolList(topSymbols.join(", "));
-      addLog(`[SUCCESS] Payload updated with current Top ${topSymbols.length} assets.`, "success");
-    } catch (err: any) {
-      addLog(`[ERROR] Sync failed: ${err.message}`, "error");
-    } finally {
-      setIsSyncing(false);
-    }
+  const handleAddCoins = (newCoins: string[]) => {
+    // Append new coins to existing list, avoiding duplicates if possible, or just append
+    // We want to be smart: 
+    const current = symbolList.split(/[\s,]+/).map(s => s.trim().toUpperCase()).filter(s => s.length > 0);
+    const unique = new Set([...current, ...newCoins]);
+    setSymbolList(Array.from(unique).join(", "));
+    addLog(`[MANIFEST] Added ${newCoins.length} assets to target list.`, 'success');
   };
 
   const runAnalysis = async () => {
     if (status === AnalysisStatus.ANALYZING) return;
+
+    // Check API Key for Non-Crypto
+    if (activeTab !== 'CRYPTO' && !import.meta.env.VITE_MASSIVE_API_KEY) {
+      addLog("[CONFIG] Missing VITE_MASSIVE_API_KEY in .env file. Required for Stocks/Forex.", "error");
+      return;
+    }
 
     try {
       setAiInsight(null);
@@ -71,10 +96,17 @@ const App: React.FC = () => {
       const targets = symbolList.split(/[\s,]+/).map(s => s.trim().toUpperCase()).filter(s => s.length > 0);
       setProgress({ current: 0, total: targets.length });
 
-      addLog(`[SYSTEM] Initializing CryptoCompare Retro-Engine...`, 'info');
-      addLog(`[CONFIG] Targeting ${targets.length} assets for DMA-111 analysis.`, 'warning');
+      const engineName = activeTab === 'CRYPTO' ? 'CryptoCompare' : 'Massive (Polygon.io)';
+      addLog(`[SYSTEM] Initializing ${engineName} Engine...`, 'info');
+      addLog(`[CONFIG] Targeting ${targets.length} ${activeTab} assets for DMA-111 analysis.`, 'warning');
 
-      const batchSize = 2; // Reduced to 2 to respect free tier limits
+      const batchSize = activeTab === 'CRYPTO' ? 2 : 5; // Polygon allows 5 parallel usually if paid, 5/min if free.
+      // If free polygon key, 5 req/min is LIMIT.
+      // We should be careful. 
+      // I'll set batchSize = 1 and delay = 12s for Free Tier safety? 
+      // Or just assume user has a decent key. 
+      // Let's stick to 2 parallel, but delay 1000.
+
       const finalAnalyzed: CryptoItem[] = [];
 
       for (let i = 0; i < targets.length; i += batchSize) {
@@ -83,8 +115,19 @@ const App: React.FC = () => {
 
         const promises = batch.map(async (symbol) => {
           try {
-            const bars = await fetchHistory(symbol);
-            const { yesterdayPrice, dma111 } = analyzeDMA(bars);
+            let bars;
+            let offset = 1;
+
+            if (activeTab === 'CRYPTO') {
+              bars = await fetchHistory(symbol);
+              offset = 1; // Last bar is today (incomplete)
+            } else {
+              const apiKey = import.meta.env.VITE_MASSIVE_API_KEY;
+              bars = await fetchHistoryMassive(symbol, apiKey);
+              offset = 0; // Last bar is yesterday (complete)
+            }
+
+            const { yesterdayPrice, dma111 } = analyzeDMA(bars, offset);
 
             const dist = dma111 > 0 ? ((yesterdayPrice - dma111) / dma111) * 100 : 0;
             const analyzed: CryptoItem = {
@@ -93,6 +136,7 @@ const App: React.FC = () => {
               name: symbol,
               image: ``,
               current_price: yesterdayPrice,
+              category: activeTab,
               market_cap_rank: 0,
               dma111,
               percentage_distance: dist
@@ -104,9 +148,9 @@ const App: React.FC = () => {
             return analyzed;
           } catch (err: any) {
             // Check for rate limit specific error
-            if (err.message && err.message.toLowerCase().includes('rate limit')) {
-              addLog(`[RATE_LIMIT] Checking ${symbol} failed. Slowing down...`, 'warning');
-              await delay(2000); // Extra cooldown penalty
+            if (err.message && (err.message.toLowerCase().includes('rate limit') || err.message.includes('429'))) {
+              addLog(`[RATE_LIMIT] ${symbol} throttled. Pausing...`, 'warning');
+              await delay(5000); // 5s penalty
             } else {
               addLog(`[ERROR] ${symbol}: ${err.message}`, 'error');
             }
@@ -122,7 +166,8 @@ const App: React.FC = () => {
         setProgress(prev => ({ ...prev, current: Math.min(prev.current + batchSize, targets.length) }));
 
         if (i + batchSize < targets.length) {
-          await delay(1500); // Increased delay between batches
+          const delayTime = activeTab === 'CRYPTO' ? 1500 : 2500; // Slower for Polygon just in case
+          await delay(delayTime);
         }
       }
 
@@ -198,6 +243,22 @@ const App: React.FC = () => {
         {/* Left Column: Input & Results */}
         <div className="lg:col-span-8 space-y-8">
 
+          {/* Tabs */}
+          <div className="flex p-1 bg-slate-900/50 rounded-xl border border-white/5 w-fit">
+            {(['CRYPTO', 'STOCKS', 'INDICES', 'FOREX'] as AssetCategory[]).map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setActiveTab(tab)}
+                className={`px-6 py-2 rounded-lg text-xs font-black uppercase tracking-widest transition-all ${activeTab === tab
+                  ? 'bg-emerald-500 text-white shadow-lg'
+                  : 'text-slate-500 hover:text-slate-300 hover:bg-white/5'
+                  }`}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+
           {/* Input Module */}
           <div className="bg-slate-900/40 border border-white/5 rounded-3xl p-1 shadow-2xl backdrop-blur-sm group focus-within:ring-2 ring-emerald-500/20 transition-all">
             <div className="bg-slate-950/50 rounded-[1.3rem] p-7 border border-white/5">
@@ -208,17 +269,26 @@ const App: React.FC = () => {
                   </div>
                   <div>
                     <h3 className="text-xs font-black uppercase tracking-[0.2em] text-slate-300">Target Manifest</h3>
-                    <p className="text-[10px] text-slate-600 font-bold uppercase tracking-widest mt-0.5">Input Tickers</p>
+                    <p className="text-[10px] text-slate-600 font-bold uppercase tracking-widest mt-0.5">Input {activeTab} Tickers</p>
                   </div>
                 </div>
-                <button
-                  onClick={syncTop100}
-                  disabled={isSyncing || status === AnalysisStatus.ANALYZING}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500/5 border border-emerald-500/10 text-[10px] font-black text-emerald-500 hover:bg-emerald-500/10 transition-all disabled:opacity-50"
-                >
-                  <Globe className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
-                  {isSyncing ? 'SYNCING...' : 'SYNC TOP 100'}
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setSymbolList("")}
+                    className="p-2 rounded-lg bg-rose-500/5 border border-rose-500/10 text-rose-500 hover:bg-rose-500/10 transition-all hover:scale-105 active:scale-95"
+                    title="Clear List"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => setIsModalOpen(true)}
+                    disabled={status === AnalysisStatus.ANALYZING}
+                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500/5 border border-emerald-500/10 text-[10px] font-black text-emerald-500 hover:bg-emerald-500/10 transition-all disabled:opacity-50 hover:shadow-[0_0_15px_rgba(16,185,129,0.1)] active:scale-95"
+                  >
+                    <Plus className="w-3 h-3" />
+                    SELECT ASSETS
+                  </button>
+                </div>
               </div>
               <div className="relative">
                 <div className="absolute top-4 left-4 pointer-events-none">
@@ -227,9 +297,9 @@ const App: React.FC = () => {
                 <textarea
                   value={symbolList}
                   onChange={(e) => setSymbolList(e.target.value)}
-                  placeholder="BTC, ETH, XRP..."
+                  placeholder={DEFAULTS[activeTab]}
                   spellCheck={false}
-                  className="w-full h-32 bg-slate-900/30 border border-white/5 rounded-2xl p-4 pl-12 text-xs font-mono text-slate-300 focus:outline-none focus:bg-slate-900/50 transition-colors resize-none placeholder:text-slate-800 leading-loose scrollbar-thin"
+                  className="w-full h-32 bg-slate-900/30 border border-white/5 rounded-2xl p-4 pl-12 text-xs font-mono text-slate-300 focus:outline-none focus:bg-slate-900/50 transition-colors resize-none placeholder:text-slate-700 leading-loose scrollbar-thin"
                 />
                 <div className="absolute bottom-3 right-4 text-[9px] text-emerald-500/60 font-bold uppercase tracking-widest flex items-center gap-1.5">
                   <div className="w-1 h-1 bg-emerald-500 rounded-full animate-pulse"></div>
@@ -381,9 +451,17 @@ const App: React.FC = () => {
         </p>
         <div className="flex gap-8 text-[10px] font-black uppercase tracking-widest text-slate-600">
           <span>min-api.cryptocompare</span>
+          <span>Massive_API (Polygon.io)</span>
           <span>Google_Gemini</span>
         </div>
       </footer>
+
+      <CoinSelectionModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        onAddCoins={handleAddCoins}
+        category={activeTab}
+      />
     </div>
   );
 };
